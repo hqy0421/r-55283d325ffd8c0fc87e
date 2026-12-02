@@ -88,6 +88,7 @@ def manifest(job):
         approval = job.approval_for(signature)
         signatures.append({
             "number": signature.number, "first_logical_page": signature.first,
+            "capacity": signature.capacity,
             "stock": asdict(signature.stock),
             "layout_sha256": fingerprint(signature), "signed_by": approval.signer,
             "sheets": [

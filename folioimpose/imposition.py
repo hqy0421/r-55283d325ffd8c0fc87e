@@ -4,6 +4,58 @@ from dataclasses import asdict, dataclass
 
 from .manuscript import Page, dimension, identifier
 
+ALLOWED_CAPACITIES = (4, 8, 12, 16)
+
+
+@dataclass(frozen=True)
+class KeepRange:
+    """Inclusive span of logical page IDs that must stay inside one signature."""
+
+    first_id: str
+    last_id: str
+
+    @classmethod
+    def read(cls, record):
+        if not isinstance(record, dict):
+            raise ValueError("Keep-together ranges need first_page and last_page IDs")
+        return cls(
+            identifier(record["first_page"], "keep-together first page"),
+            identifier(record["last_page"], "keep-together last page"),
+        )
+
+    def record(self):
+        return {"first_page": self.first_id, "last_page": self.last_id}
+
+
+@dataclass(frozen=True)
+class Conflict:
+    """A continuous page span that no available signature length can contain."""
+
+    first_page: int
+    last_page: int
+    first_id: str
+    last_id: str
+    length: int
+    limit: int
+
+
+class PlanningConflict(ValueError):
+    """Raised when the keep-together spans cannot fit the available signature lengths."""
+
+    def __init__(self, conflicts):
+        self.conflicts = tuple(conflicts)
+        details = "; ".join(
+            (
+                f"pages {item.first_page}-{item.last_page} ({item.first_id}..{item.last_id}), "
+                f"{item.length} pages, but the longest signature holds {item.limit}"
+                if item.length > item.limit
+                else f"pages {item.first_page}-{item.last_page} ({item.first_id}..{item.last_id}), "
+                f"{item.length} pages, cannot align a signature boundary with the allowed lengths"
+            )
+            for item in self.conflicts
+        )
+        super().__init__("Unbreakable page spans cannot be imposed: " + details)
+
 
 @dataclass(frozen=True)
 class Stock:
@@ -94,17 +146,121 @@ def placement_record(placement):
 
 
 def validate_capacity(capacity):
-    if type(capacity) is not int or capacity not in (4, 8, 12, 16):
+    if type(capacity) is not int or capacity not in ALLOWED_CAPACITIES:
         raise ValueError("Signature capacity must be 4, 8, 12 or 16")
     return capacity
 
 
-def plan(pages, stock, capacity):
-    validate_capacity(capacity)
-    return tuple(
-        impose_signature(index // capacity + 1, index + 1, pages[index:index + capacity], stock, capacity)
-        for index in range(0, len(pages), capacity)
-    )
+def normalize_capacities(capacities):
+    if isinstance(capacities, int):
+        capacities = (capacities,)
+    normalized = tuple(sorted({validate_capacity(value) for value in capacities}))
+    if not normalized:
+        raise ValueError("At least one signature length is required")
+    return normalized
+
+
+def resolve_ranges(pages, keep_together):
+    """Resolve keep-together ID spans to 1-based inclusive intervals in reading order."""
+
+    positions = {page.id: index + 1 for index, page in enumerate(pages)}
+    intervals = []
+    for keep in keep_together:
+        if keep.first_id not in positions or keep.last_id not in positions:
+            raise ValueError("Keep-together range names an unknown logical page")
+        first, last = positions[keep.first_id], positions[keep.last_id]
+        if first > last:
+            raise ValueError("Keep-together range must follow the reading order")
+        intervals.append((first, last))
+    return tuple(sorted(intervals))
+
+
+def merged_blocks(intervals):
+    """Union overlapping or touching spans into the continuous blocks a cut would break."""
+
+    blocks = []
+    for first, last in intervals:
+        if blocks and first <= blocks[-1][1] + 1:
+            blocks[-1] = (blocks[-1][0], max(blocks[-1][1], last))
+        else:
+            blocks.append((first, last))
+    return tuple(blocks)
+
+
+def plan(pages, stock, capacities, keep_together=(), previous=()):
+    """Partition the manuscript into mixed-length signatures by dynamic programming.
+
+    Reading order, each signature's starting page and its capacity hold at the same
+    time, and no keep-together span crosses a cut. Ties prefer the previous layout so
+    unchanged signatures keep identical slots and their signed proofs, then minimize
+    padding and sheet count and prefer longer signatures.
+    """
+
+    capacities = normalize_capacities(capacities)
+    intervals = resolve_ranges(pages, keep_together)
+    # Only a signature boundary landing strictly inside a span breaks it; a span
+    # fully contained in one signature never creates a boundary at those pages.
+    blocked_edges = set()
+    for first, last in intervals:
+        blocked_edges.update(range(first, last))
+
+    total = len(pages)
+    # state[position] = (cost, chosen capacity, previous position) for the best prefix.
+    state = {0: ((0, 0, 0, ()), None, None)}
+    for position in range(total):
+        if position not in state:
+            continue
+        cost, _, _ = state[position]
+        for capacity in capacities:
+            used = min(capacity, total - position)
+            end = position + used
+            if end < total and end in blocked_edges:
+                continue
+            index = len(cost[3])
+            matched = bool(
+                index < len(previous)
+                and previous[index].first == position + 1
+                and previous[index].capacity == capacity
+            )
+            candidate = (
+                cost[0] - matched,
+                cost[1] + capacity - used,
+                cost[2] + 1,
+                cost[3] + (-capacity,),
+            )
+            if end not in state or candidate < state[end][0]:
+                state[end] = (candidate, capacity, position)
+
+    if total not in state:
+        limit = max(capacities)
+        conflicts = [
+            Conflict(first, last, pages[first - 1].id, pages[last - 1].id, last - first + 1, limit)
+            for first, last in merged_blocks(intervals)
+            if last - first + 1 > limit
+        ]
+        if not conflicts:
+            conflicts = [
+                Conflict(first, last, pages[first - 1].id, pages[last - 1].id,
+                        last - first + 1, limit)
+                for first, last in merged_blocks(intervals)
+            ]
+        raise PlanningConflict(conflicts)
+
+    chosen = []
+    position = total
+    while position > 0:
+        _, capacity, previous_position = state[position]
+        chosen.append(capacity)
+        position = previous_position
+    chosen.reverse()
+
+    signatures, start = [], 0
+    for index, capacity in enumerate(chosen):
+        signatures.append(
+            impose_signature(index + 1, start + 1, pages[start:start + capacity], stock, capacity)
+        )
+        start += capacity
+    return tuple(signatures)
 
 
 def impose_signature(number, first, pages, stock, capacity):

@@ -33,7 +33,7 @@ class Approval:
         stock = Stock.read(snapshot["stock"])
         capacity = validate_capacity(snapshot["capacity"])
         number, first = snapshot["number"], snapshot["first"]
-        if type(number) is not int or number < 1 or first != (number - 1) * capacity + 1:
+        if type(number) is not int or number < 1 or type(first) is not int or first < 1:
             raise ValueError("Invalid approved signature position")
         if len(pages) > capacity:
             raise ValueError("Approved signature exceeds capacity")

@@ -6,7 +6,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from .imposition import Stock, trim_fits
+from .imposition import ALLOWED_CAPACITIES, PlanningConflict, Stock, trim_fits
 from .job import Job
 from .manuscript import Page
 from .output import export_job, preflight
@@ -63,7 +63,12 @@ class Workbench:
         self.pages.pack(side="left", fill="both", expand=True)
         page_scroll.pack(side="right", fill="y")
         self.pages.bind("<<TreeviewSelect>>", self.page_selected)
-        ttk.Button(rail, text="Replace selected page", command=lambda: self.run(self.replace)).pack(fill="x", pady=(8, 0))
+        rail_buttons = ttk.Frame(rail)
+        rail_buttons.pack(fill="x", pady=(8, 0))
+        ttk.Button(rail_buttons, text="Replace selected page",
+                   command=lambda: self.run(self.replace)).pack(side="left", expand=True, fill="x", padx=(0, 3))
+        ttk.Button(rail_buttons, text="Insert pages after",
+                   command=lambda: self.run(self.insert_pages)).pack(side="left", expand=True, fill="x", padx=(3, 0))
 
         ttk.Label(workspace, textvariable=self.caption, style="Title.TLabel").pack(anchor="w", pady=(0, 8))
         selectors = ttk.Frame(workspace)
@@ -89,6 +94,12 @@ class Workbench:
     def run(self, action):
         try:
             action()
+        except PlanningConflict as exc:
+            messagebox.showerror(
+                "No feasible imposition",
+                f"{exc}\n\nThe existing layout is retained and remains available for proofing and export.",
+                parent=self.root,
+            )
         except (OSError, ValueError, KeyError, TypeError) as exc:
             messagebox.showerror("FolioImpose", str(exc), parent=self.root)
 
@@ -143,6 +154,23 @@ class Workbench:
             self.refresh()
             self.pages.selection_set(page.id)
 
+    def insert_pages(self):
+        self.require_current()
+        selected = self.pages.selection()
+        after_id = selected[0] if selected else None
+        paths = filedialog.askopenfilenames(
+            parent=self.root, initialdir=SAMPLES, filetypes=[("Approved page", "*.json")]
+        )
+        if paths:
+            additions = [
+                Page.read(json.loads(Path(path).read_text(encoding="utf-8-sig")))
+                for path in paths
+            ]
+            self.job.insert_pages(after_id, additions)
+            self.dirty = True
+            self.refresh()
+            self.pages.selection_set(additions[0].id)
+
     def configure(self):
         self.require_current()
         dialog = tk.Toplevel(self.root)
@@ -156,24 +184,45 @@ class Workbench:
             ("height", "Height (mm)", self.job.stock.height),
             ("margin", "Edge allowance (mm)", self.job.stock.margin),
             ("turn", "Turnover", self.job.stock.turn),
-            ("capacity", "Pages per signature", self.job.capacity),
         )):
             ttk.Label(dialog, text=label, padding=(12, 6)).grid(row=i, column=0, sticky="w")
             values[field] = tk.StringVar(value=value)
-            if field in ("turn", "capacity"):
-                options = ("long", "short") if field == "turn" else (4, 8, 12, 16)
-                widget = ttk.Combobox(dialog, textvariable=values[field], values=options, state="readonly")
+            if field == "turn":
+                widget = ttk.Combobox(dialog, textvariable=values[field],
+                                      values=("long", "short"), state="readonly")
             else:
                 widget = ttk.Entry(dialog, textvariable=values[field])
             widget.grid(row=i, column=1, padx=(0, 12), sticky="ew")
 
+        row = len(values)
+        ttk.Label(dialog, text="Allowed signature lengths", padding=(12, 6)).grid(row=row, column=0, sticky="nw")
+        length_box = ttk.Frame(dialog)
+        length_box.grid(row=row, column=1, padx=(0, 12), pady=6, sticky="w")
+        length_vars = {
+            capacity: tk.BooleanVar(value=capacity in self.job.capacities)
+            for capacity in ALLOWED_CAPACITIES
+        }
+        for capacity, variable in length_vars.items():
+            ttk.Checkbutton(length_box, text=f"{capacity} pages", variable=variable).pack(side="left", padx=(0, 10))
+
+        if self.job.keep_together:
+            row += 1
+            spans = ", ".join(f"{keep.first_id}..{keep.last_id}" for keep in self.job.keep_together)
+            ttk.Label(dialog, text="Unbreakable spans", padding=(12, 6)).grid(row=row, column=0, sticky="nw")
+            ttk.Label(dialog, text=spans, wraplength=320, justify="left",
+                      padding=(0, 6)).grid(row=row, column=1, sticky="w")
+
         def apply():
+            capacities = sorted(capacity for capacity, variable in length_vars.items() if variable.get())
+            if not capacities:
+                messagebox.showerror("Paper and fold", "Select at least one signature length.", parent=dialog)
+                return
             try:
                 stock = Stock.read({
                     key: int(values[key].get()) if key in ("width", "height", "margin") else values[key].get()
                     for key in ("name", "width", "height", "margin", "turn")
                 })
-                self.job.configure(stock, int(values["capacity"].get()))
+                self.job.configure(stock, capacities, self.job.keep_together)
             except ValueError as exc:
                 messagebox.showerror("Paper and fold", str(exc), parent=dialog)
                 return
@@ -181,7 +230,7 @@ class Workbench:
             dialog.destroy()
             self.refresh()
 
-        ttk.Button(dialog, text="Reimpose", command=apply).grid(row=len(values), column=1, padx=12, pady=12, sticky="e")
+        ttk.Button(dialog, text="Reimpose", command=apply).grid(row=row + 1, column=1, padx=12, pady=12, sticky="e")
         dialog.bind("<Escape>", lambda _: dialog.destroy())
 
     def sign(self):
@@ -303,7 +352,7 @@ class Workbench:
         selected = self.pages.selection()
         if selected and self.archived is None:
             page_number = int(self.pages.item(selected[0], "values")[0])
-            self.signature.set((page_number - 1) // self.job.capacity + 1)
+            self.signature.set(self.job.signature_number_for(page_number))
             signature = self.current_signature()
             for sheet in signature.sheets:
                 for mode, placements in (("Front", sheet.front), ("Back", sheet.back)):

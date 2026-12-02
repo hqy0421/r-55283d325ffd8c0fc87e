@@ -1,0 +1,166 @@
+{
+  "format": 2,
+  "name": "Marsh Tide Almanac",
+  "pages": [
+    {
+      "id": "p01",
+      "revision": "r1",
+      "title": "Marsh Tide Almanac",
+      "lines": [
+        "Section text line for Marsh Tide Almanac"
+      ],
+      "width": 135,
+      "height": 200
+    },
+    {
+      "id": "p02",
+      "revision": "r1",
+      "title": "How To Use This Book",
+      "lines": [
+        "Section text line for How To Use This Book"
+      ],
+      "width": 135,
+      "height": 200
+    },
+    {
+      "id": "p03",
+      "revision": "r1",
+      "title": "Survey Legend",
+      "lines": [
+        "Section text line for Survey Legend"
+      ],
+      "width": 135,
+      "height": 200
+    },
+    {
+      "id": "p04",
+      "revision": "r1",
+      "title": "Reed Gate Chapter",
+      "lines": [
+        "Section text line for Reed Gate Chapter"
+      ],
+      "width": 135,
+      "height": 200
+    },
+    {
+      "id": "p05",
+      "revision": "r1",
+      "title": "Black Post",
+      "lines": [
+        "Section text line for Black Post"
+      ],
+      "width": 135,
+      "height": 200
+    },
+    {
+      "id": "p06",
+      "revision": "r1",
+      "title": "Numbered Stakes",
+      "lines": [
+        "Section text line for Numbered Stakes"
+      ],
+      "width": 135,
+      "height": 200
+    },
+    {
+      "id": "p07",
+      "revision": "r1",
+      "title": "Low Tide Path",
+      "lines": [
+        "Section text line for Low Tide Path"
+      ],
+      "width": 135,
+      "height": 200
+    },
+    {
+      "id": "p08",
+      "revision": "r1",
+      "title": "Chapter Colophon",
+      "lines": [
+        "Section text line for Chapter Colophon"
+      ],
+      "width": 135,
+      "height": 200
+    },
+    {
+      "id": "p09",
+      "revision": "r1",
+      "title": "Salt Meadow",
+      "lines": [
+        "Section text line for Salt Meadow"
+      ],
+      "width": 135,
+      "height": 200
+    },
+    {
+      "id": "p10",
+      "revision": "r1",
+      "title": "Footbridge",
+      "lines": [
+        "Section text line for Footbridge"
+      ],
+      "width": 135,
+      "height": 200
+    },
+    {
+      "id": "p11",
+      "revision": "r1",
+      "title": "Water Channels",
+      "lines": [
+        "Section text line for Water Channels"
+      ],
+      "width": 135,
+      "height": 200
+    },
+    {
+      "id": "p12",
+      "revision": "r1",
+      "title": "Field Record",
+      "lines": [
+        "Section text line for Field Record"
+      ],
+      "width": 135,
+      "height": 200
+    },
+    {
+      "id": "p13",
+      "revision": "r1",
+      "title": "Station Index",
+      "lines": [
+        "Section text line for Station Index"
+      ],
+      "width": 135,
+      "height": 200
+    },
+    {
+      "id": "p14",
+      "revision": "r1",
+      "title": "Back Endsheet",
+      "lines": [
+        "Section text line for Back Endsheet"
+      ],
+      "width": 135,
+      "height": 200
+    }
+  ],
+  "stock": {
+    "name": "Mill 425",
+    "width": 425,
+    "height": 301,
+    "margin": 12,
+    "turn": "long"
+  },
+  "capacities": [
+    4,
+    8,
+    12
+  ],
+  "keep_together": [
+    {
+      "first_page": "p04",
+      "last_page": "p09"
+    }
+  ],
+  "history": [],
+  "active": []
+}
